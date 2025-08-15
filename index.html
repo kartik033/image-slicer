@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Custom Grid Image Slicer</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Include JSZip library for creating zip files -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.7.1/jszip.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        #app-container {
+            max-width: 100%;
+            padding: 1rem;
+        }
+        #image-preview-container {
+            position: relative;
+            background-color: #e5e7eb;
+            border-radius: 0.5rem;
+            padding: 0.5rem;
+            margin-bottom: 1.5rem;
+            display: none;
+        }
+        #image-preview {
+            width: 100%;
+            height: auto;
+            border-radius: 0.5rem;
+            display: block;
+        }
+        .loading-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(255, 255, 255, 0.7);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            border-radius: 0.5rem;
+            z-index: 10;
+        }
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            border-left-color: #00bfff;
+            animation: spin 1s ease infinite;
+        }
+        @keyframes spin {
+            0% {
+                transform: rotate(0deg);
+            }
+            100% {
+                transform: rotate(360deg);
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-100 flex items-center justify-center min-h-screen">
+
+    <div id="app-container" class="bg-white rounded-xl shadow-lg p-6 w-full max-w-2xl">
+        <h1 class="text-2xl font-bold text-center text-gray-800 mb-6">Custom Grid Image Slicer</h1>
+
+        <!-- File Upload Section -->
+        <div class="mb-6">
+            <label class="block text-gray-700 font-medium mb-2">Upload your image</label>
+            <input type="file" id="imageInput" accept="image/*" class="w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100 cursor-pointer">
+        </div>
+
+        <!-- Grid Inputs -->
+        <div id="grid-controls" class="flex flex-col sm:flex-row space-y-4 sm:space-y-0 sm:space-x-4 mb-6" style="display: none;">
+            <div class="flex-1">
+                <label class="block text-gray-700 font-medium mb-2" for="colsInput">Horizontal Pieces (Columns)</label>
+                <input type="number" id="colsInput" value="3" min="1" class="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50">
+            </div>
+            <div class="flex-1">
+                <label class="block text-gray-700 font-medium mb-2" for="rowsInput">Vertical Pieces (Rows)</label>
+                <input type="number" id="rowsInput" value="3" min="1" class="w-full rounded-md border-gray-300 shadow-sm focus:border-blue-300 focus:ring focus:ring-blue-200 focus:ring-opacity-50">
+            </div>
+        </div>
+
+        <!-- Image Preview and Controls -->
+        <div id="image-preview-container" class="relative">
+            <img id="image-preview" src="#" alt="Uploaded Image Preview" />
+        </div>
+
+        <div id="controls" class="flex flex-col sm:flex-row justify-center space-y-4 sm:space-y-0 sm:space-x-4 mt-6" style="display: none;">
+            <button id="sliceImageBtn" class="bg-blue-600 text-white font-semibold py-3 px-6 rounded-lg shadow-md hover:bg-blue-700 transition duration-300 transform hover:scale-105">
+                Slice Image
+            </button>
+            <button id="downloadAllBtn" class="bg-indigo-600 text-white font-semibold py-3 px-6 rounded-lg shadow-md hover:bg-indigo-700 transition duration-300 transform hover:scale-105" style="display: none;">
+                Download All Pieces (ZIP)
+            </button>
+        </div>
+
+        <!-- Cropped Images Display Section -->
+        <div id="cropped-images-container" class="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <!-- Cropped images will be dynamically inserted here -->
+        </div>
+
+    </div>
+
+    <script>
+        const imageInput = document.getElementById('imageInput');
+        const imagePreviewContainer = document.getElementById('image-preview-container');
+        const imagePreview = document.getElementById('image-preview');
+        const gridControls = document.getElementById('grid-controls');
+        const controls = document.getElementById('controls');
+        const sliceImageBtn = document.getElementById('sliceImageBtn');
+        const downloadAllBtn = document.getElementById('downloadAllBtn');
+        const croppedImagesContainer = document.getElementById('cropped-images-container');
+        const colsInput = document.getElementById('colsInput');
+        const rowsInput = document.getElementById('rowsInput');
+        const appContainer = document.getElementById('app-container');
+
+        let originalImage = new Image();
+
+        // Handle file input change
+        imageInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                originalImage.onload = () => {
+                    imagePreview.src = originalImage.src;
+                    imagePreviewContainer.style.display = 'block';
+                    gridControls.style.display = 'flex';
+                    controls.style.display = 'flex';
+                    croppedImagesContainer.innerHTML = '';
+                    downloadAllBtn.style.display = 'none'; // Hide the download all button initially
+                };
+                originalImage.src = event.target.result;
+            };
+            reader.readAsDataURL(file);
+        });
+
+        // Slice button click handler
+        sliceImageBtn.addEventListener('click', () => {
+            if (!originalImage.src) {
+                // A simple custom message box in the DOM
+                const message = document.createElement('div');
+                message.className = "p-4 mb-4 text-sm text-red-800 rounded-lg bg-red-50";
+                message.textContent = "Please upload an image first.";
+                appContainer.insertBefore(message, gridControls);
+                setTimeout(() => message.remove(), 3000); // Remove after 3 seconds
+                return;
+            }
+
+            const cols = parseInt(colsInput.value, 10);
+            const rows = parseInt(rowsInput.value, 10);
+
+            if (isNaN(cols) || isNaN(rows) || cols < 1 || rows < 1) {
+                const message = document.createElement('div');
+                message.className = "p-4 mb-4 text-sm text-red-800 rounded-lg bg-red-50";
+                message.textContent = "Please enter valid positive numbers for the grid.";
+                appContainer.insertBefore(message, gridControls);
+                setTimeout(() => message.remove(), 3000); // Remove after 3 seconds
+                return;
+            }
+
+            croppedImagesContainer.innerHTML = ''; // Clear previous crops
+
+            const imgWidth = originalImage.width;
+            const imgHeight = originalImage.height;
+
+            const cropWidth = imgWidth / cols;
+            const cropHeight = imgHeight / rows;
+
+            for (let r = 0; r < rows; r++) {
+                for (let c = 0; c < cols; c++) {
+                    const tempCanvas = document.createElement('canvas');
+                    tempCanvas.width = cropWidth;
+                    tempCanvas.height = cropHeight;
+                    const tempCtx = tempCanvas.getContext('2d');
+
+                    const x = c * cropWidth;
+                    const y = r * cropHeight;
+
+                    tempCtx.drawImage(
+                        originalImage,
+                        x, y, cropWidth, cropHeight, // Source rectangle
+                        0, 0, cropWidth, cropHeight  // Destination rectangle
+                    );
+
+                    const croppedDataURL = tempCanvas.toDataURL('image/png');
+                    const cropIndex = r * cols + c + 1;
+                    
+                    const cropDiv = document.createElement('div');
+                    cropDiv.className = 'bg-gray-50 rounded-lg shadow-sm p-4 text-center';
+                    cropDiv.innerHTML = `
+                        <img src="${croppedDataURL}" alt="Cropped Piece ${cropIndex}" class="w-full h-auto rounded-md mb-2 object-contain" />
+                        <button onclick="downloadImage('${croppedDataURL}', 'grid-piece-${cropIndex}.png')" class="bg-green-600 text-white font-medium py-2 px-4 rounded-lg shadow-sm hover:bg-green-700 transition duration-300 w-full">
+                            Download Piece ${cropIndex}
+                        </button>
+                    `;
+                    croppedImagesContainer.appendChild(cropDiv);
+                }
+            }
+
+            // Show the "Download All" button after slicing
+            downloadAllBtn.style.display = 'inline-block';
+        });
+
+        // Download All button click handler
+        downloadAllBtn.addEventListener('click', async () => {
+            const zip = new JSZip();
+            const croppedImages = croppedImagesContainer.querySelectorAll('img');
+
+            if (croppedImages.length === 0) {
+                const message = document.createElement('div');
+                message.className = "p-4 mb-4 text-sm text-red-800 rounded-lg bg-red-50";
+                message.textContent = "No images to download.";
+                appContainer.insertBefore(message, gridControls);
+                setTimeout(() => message.remove(), 3000); // Remove after 3 seconds
+                return;
+            }
+
+            // Loop through each image and add it to the zip file
+            for (let i = 0; i < croppedImages.length; i++) {
+                const img = croppedImages[i];
+                const dataURL = img.src;
+                // JSZip requires the base64 string without the prefix
+                const base64Data = dataURL.split(',')[1];
+                zip.file(`grid-piece-${i + 1}.png`, base64Data, { base64: true });
+            }
+
+            // Generate the zip file and trigger the download
+            zip.generateAsync({ type: "blob" }).then(function(content) {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(content);
+                a.download = 'sliced-images.zip';
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            });
+        });
+
+        // Global function to handle individual downloading
+        window.downloadImage = (dataURL, filename) => {
+            const a = document.createElement('a');
+            a.href = dataURL;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+        };
+    </script>
+</body>
+</html>
